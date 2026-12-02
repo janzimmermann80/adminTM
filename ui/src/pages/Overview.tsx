@@ -20,6 +20,7 @@ import {
   getStatsShowCompanies,
 } from '../api'
 import { formatDate, formatNumber } from '../utils'
+import { registrationSegmentHeights } from '../chartSegments'
 
 // ── KPI tile ─────────────────────────────────────────────────────────────────
 
@@ -56,14 +57,17 @@ const Tile = ({
 // ── Lent monthly chart (90 months) + Prezentace vedle ────────────────────────
 
 const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelected }: {
-  data: { month: string; count: number; active: number; active_trial: number }[]
+  data: { month: string; count: number; active: number; active_trial: number; active_demo: number }[]
   showData: { month: string; count: number; active: number }[]
-  onSelect?: (month: string, status: 'trial' | 'paid' | 'inactive') => void
-  selected?: { month: string; status: 'trial' | 'paid' | 'inactive' | 'active' } | null
+  onSelect?: (month: string, status: 'trial' | 'demo' | 'paid' | 'inactive') => void
+  selected?: { month: string; status: 'trial' | 'demo' | 'paid' | 'inactive' | 'active' } | null
   onShowSelect?: (month: string, status?: 'active' | 'inactive') => void
   showSelected?: { month: string; status?: 'active' | 'inactive' } | null
 }) => {
   if (data.length === 0) return <div className="h-24 flex items-center justify-center text-sm text-gray-400">Načítání…</div>
+  if (data.some(d => typeof d.active_demo !== 'number')) {
+    return <div role="alert" className="py-6 text-sm text-red-600">Graf vyžaduje aktualizovanou verzi backendu.</div>
+  }
 
   const showByMonth = new Map(showData.map(s => [s.month, s]))
   const max = Math.max(...data.map(d => d.count), ...showData.map(s => s.count), 1)
@@ -90,9 +94,8 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
           const sCount = sh?.count ?? 0
           const sActive = sh?.active ?? 0
           const barH  = d.count > 0 ? Math.max((d.count / max) * chartH, 3) : 0
-          const actH  = d.count > 0 ? (d.active / d.count) * barH : 0
-          const triH  = d.count > 0 ? (d.active_trial / d.count) * barH : 0
-          const paidH = actH - triH
+          const { paid: paidH, trial: triH, demo: demoH } =
+            registrationSegmentHeights(d.count, d.active, d.active_trial, d.active_demo, barH)
           const sBarH = sCount > 0 ? Math.max((sCount / max) * chartH, 3) : 0
           const sActH = sCount > 0 ? (sActive / sCount) * sBarH : 0
           const sInactH = sBarH - sActH
@@ -127,9 +130,20 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
                   strokeWidth={sel(d.month, 'paid') ? 2 : 0}
                   onClick={onSelect ? () => onSelect(d.month, 'paid') : undefined} />
               )}
+              {/* registrace — Free */}
+              {demoH > 0 && (
+                <rect x={x} y={y + paidH} width={barW} height={demoH}
+                  fill="#ef4444"
+                  style={onSelect ? { cursor: 'pointer' } : undefined}
+                  stroke={sel(d.month, 'demo') ? '#dc2626' : 'none'}
+                  strokeWidth={sel(d.month, 'demo') ? 2 : 0}
+                  onClick={onSelect ? () => onSelect(d.month, 'demo') : undefined}>
+                  <title>Free: {d.active_demo}</title>
+                </rect>
+              )}
               {/* registrace — zkušební (trial) */}
               {triH > 0 && (
-                <rect x={x} y={y + paidH} width={barW} height={triH}
+                <rect x={x} y={y + paidH + demoH} width={barW} height={triH}
                   fill="#f59e0b"
                   style={onSelect ? { cursor: 'pointer' } : undefined}
                   stroke={sel(d.month, 'trial') ? '#d97706' : 'none'}
@@ -283,7 +297,7 @@ export const Overview = () => {
   const [activeRegion, setActiveRegion]         = useState<string | null>(null)
   const [regionLists, setRegionLists]           = useState<Record<string, any[]>>({})
   const [regionLoading, setRegionLoading]       = useState(false)
-  const [lentStatus, setLentStatus]             = useState<'active' | 'trial' | 'paid' | 'inactive' | null>(null)
+  const [lentStatus, setLentStatus]             = useState<'active' | 'trial' | 'demo' | 'paid' | 'inactive' | null>(null)
   const [lentMonth, setLentMonth]               = useState<string | null>(null)
   const [lentList, setLentList]                 = useState<LentCompany[] | null>(null)
   const [lentLoading, setLentLoading]           = useState(false)
@@ -361,7 +375,7 @@ export const Overview = () => {
       const rows = await getStatsLentCompanies({
         status: lentStatus === 'inactive' ? 'inactive' : 'active',
         month: lentMonth ?? undefined,
-        trial: lentStatus === 'trial' ? true : lentStatus === 'paid' ? false : undefined,
+        tariff_group: lentStatus === 'trial' ? 'trial' : lentStatus === 'demo' ? 'demo' : lentStatus === 'paid' ? 'other' : undefined,
       })
       if (request === lentRequest.current) setLentList(rows)
     } catch (e: unknown) {
@@ -371,7 +385,7 @@ export const Overview = () => {
     }
   }
 
-  const handleLentToggle = (status: 'active' | 'trial' | 'paid' | 'inactive', month?: string) => {
+  const handleLentToggle = (status: 'active' | 'trial' | 'demo' | 'paid' | 'inactive', month?: string) => {
     const m = month ?? null
     // klik na stejnou kombinaci = zavřít
     const request = ++lentRequest.current
@@ -381,10 +395,10 @@ export const Overview = () => {
     setLentLoading(true)
     setLentError('')
     setLentList(null)
-    // trial/paid = podmnožina aktivních; active/inactive bez trial filtru
-    const params: { status?: 'active' | 'inactive'; month?: string; trial?: boolean } = { month: m ?? undefined }
-    if (status === 'trial')      { params.status = 'active'; params.trial = true }
-    else if (status === 'paid')  { params.status = 'active'; params.trial = false }
+    const params: { status?: 'active' | 'inactive'; month?: string; tariff_group?: 'trial' | 'demo' | 'other' } = { month: m ?? undefined }
+    if (status === 'trial')      { params.status = 'active'; params.tariff_group = 'trial' }
+    else if (status === 'demo')  { params.status = 'active'; params.tariff_group = 'demo' }
+    else if (status === 'paid')  { params.status = 'active'; params.tariff_group = 'other' }
     else if (status === 'active')   params.status = 'active'
     else                            params.status = 'inactive'
     getStatsLentCompanies(params)
@@ -398,7 +412,7 @@ export const Overview = () => {
   }
 
   // klik na sloupec grafu — přepne status a nastaví měsíc
-  const handleLentBarSelect = (month: string, status: 'trial' | 'paid' | 'inactive') =>
+  const handleLentBarSelect = (month: string, status: 'trial' | 'demo' | 'paid' | 'inactive') =>
     handleLentToggle(status, month)
 
   // Prezentace — klik na sloupec / legendu
@@ -682,12 +696,22 @@ export const Overview = () => {
                 Zkušební ({lent.reduce((s, m) => s + (m.active_trial ?? 0), 0).toLocaleString('cs-CZ')})
               </button>
               <button
+                onClick={() => handleLentToggle('demo')}
+                disabled={lent.length === 0 || lent.some(m => typeof m.active_demo !== 'number')}
+                title="Zobrazit aktivní firmy s tarifem Free"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors disabled:opacity-50 ${lentStatus === 'demo' ? 'bg-red-200 text-red-900 font-medium' : 'hover:bg-gray-100'}`}
+              >
+                <span className="inline-block w-3 h-3 rounded-sm bg-red-500" />
+                Free ({lent.some(m => typeof m.active_demo !== 'number') ? '—' : lent.reduce((s, m) => s + m.active_demo, 0).toLocaleString('cs-CZ')})
+              </button>
+              <button
                 onClick={() => handleLentToggle('paid')}
-                title="Zobrazit aktivní firmy (ostatní tarify)"
-                className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors ${lentStatus === 'paid' ? 'bg-teal-100 text-[#0a6b6b] font-medium' : 'hover:bg-gray-100'}`}
+                disabled={lent.length === 0 || lent.some(m => typeof m.active_demo !== 'number')}
+                title="Zobrazit aktivní firmy bez tarifů Zkušební a Free"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors disabled:opacity-50 ${lentStatus === 'paid' ? 'bg-teal-100 text-[#0a6b6b] font-medium' : 'hover:bg-gray-100'}`}
               >
                 <span className="inline-block w-3 h-3 rounded-sm bg-[#5eead4]" />
-                Aktivní ({lent.reduce((s, m) => s + ((m.active ?? 0) - (m.active_trial ?? 0)), 0).toLocaleString('cs-CZ')})
+                Aktivní ({lent.some(m => typeof m.active_demo !== 'number') ? '—' : lent.reduce((s, m) => s + ((m.active ?? 0) - (m.active_trial ?? 0) - m.active_demo), 0).toLocaleString('cs-CZ')})
               </button>
               <button
                 onClick={() => handleLentToggle('inactive')}
@@ -740,6 +764,7 @@ export const Overview = () => {
             />
           </div>
         </div>
+        <p className="text-[11px] text-gray-400 mt-2">Malé části Free jsou pro viditelnost zvětšené; přesný počet zobrazíte najetím nebo kliknutím.</p>
 
         {/* Seznam registrovaných firem dle přístupu */}
         {lentStatus && (
@@ -747,6 +772,7 @@ export const Overview = () => {
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-gray-600">
                 {lentStatus === 'trial' ? 'Zkušební firmy'
+                  : lentStatus === 'demo' ? 'Firmy Free'
                   : lentStatus === 'paid' ? 'Aktivní firmy'
                   : lentStatus === 'active' ? 'Aktivní firmy'
                   : 'Neaktivní firmy'}

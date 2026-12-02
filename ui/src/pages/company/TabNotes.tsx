@@ -3,38 +3,10 @@ import { getNotes, addNote, updateNote, deleteNote } from '../../api'
 import { Spinner } from '../../components/Spinner'
 import { formatDate } from '../../utils'
 import type { Note } from '../../types'
+import { NOTE_TYPES, NOTE_TYPE_LABELS } from '../../noteTypes'
 
 interface Props { companyKey: string }
 
-const NOTE_TYPES = ['0','M','S','K','P','N','V','?','X','H','!','Z','W','G','U','C','D','J','I','$','O','R','#','A','B','Q']
-const NOTE_TYPE_LABELS: Record<string, string> = {
-  '0': '- žádný',
-  'M': 'M materiály zaslány',
-  'S': 'S smlouva přišla',
-  'K': 'K konec spolupráce',
-  'P': 'P pohledávky jsou vymáhány',
-  'N': 'N nabídka spolupráce',
-  'V': 'V verze programu - stará',
-  '?': '? rozhodují se/budou pokračovat?',
-  'X': 'X nemají zájem',
-  'H': 'H hotline',
-  '!': '! podepíší smlouvu',
-  'Z': 'Z záznamy žádali telefonicky',
-  'W': 'W zaslán program, sděleno číslo',
-  'G': 'G zaslán upgrade',
-  'U': 'U zaslána upomínka',
-  'C': 'C proč se nepřipojují?',
-  'D': 'D discount - nabídka slevy',
-  'J': 'J jak se Vám daří?',
-  'I': 'I instalace programu osobní',
-  '$': '$ nová smlouva FAXem',
-  'O': 'O ostatní',
-  'R': 'R rádi by spolupracovali',
-  '#': '# není originál smlouvy',
-  'A': 'A není aktivní',
-  'B': 'B bez upgrade',
-  'Q': 'Q interní - mimo premium',
-}
 const NOTE_TYPE_COLORS: Record<string, string> = {
   'K': 'bg-red-100 text-red-700',
   'P': 'bg-red-100 text-red-700',

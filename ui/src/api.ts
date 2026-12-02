@@ -124,11 +124,12 @@ export interface LentCompany {
 export const deleteCompanyReports = (companyKey: string) =>
   del<{ success: true; deleted_count: number }>(`/queries/reports-schedule/${encodeURIComponent(companyKey)}`)
 
-export const getStatsLentCompanies = (params: { status?: 'active' | 'inactive'; month?: string; trial?: boolean } = {}) => {
+export const getStatsLentCompanies = (params: { status?: 'active' | 'inactive'; month?: string; trial?: boolean; tariff_group?: 'trial' | 'demo' | 'other' } = {}) => {
   const p = new URLSearchParams()
   if (params.status)            p.set('status', params.status)
   if (params.month)             p.set('month', params.month)
   if (params.trial !== undefined) p.set('trial', String(params.trial))
+  if (params.tariff_group)      p.set('tariff_group', params.tariff_group)
   return get<LentCompany[]>(`/statistics/lent-companies?${p}`)
 }
 export const getStatsOrderBaseMonthly   = () => get<any[]>('/statistics/order-base-monthly')
@@ -138,6 +139,31 @@ export const getDiaryUpcoming = (initials: string) =>
 export const getDiaryWindow = (owner: string, date: string, days: number) =>
   get<any>(`/diary?owner=${encodeURIComponent(owner)}&date=${date}&days=${days}`)
 export const getDiaryEmployees = () => get<string[]>('/diary/employees')
+export type NotesFilters = {
+  from?: string
+  to?: string
+  creator?: string
+  type?: string
+}
+
+export type NoteSearchRow = {
+  note_key: number
+  company_key: string | null
+  company_id: string | null
+  company: string | null
+  creator: string | null
+  creation_date: string | null
+  type: string | null
+  text: string | null
+}
+
+export const searchNotes = (filters: NotesFilters, offset = 0) => {
+  const params = new URLSearchParams({ offset: String(offset) })
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value)
+  }
+  return get<{ total: number; limit: number; offset: number; data: NoteSearchRow[] }>(`/notes?${params}`)
+}
 export const completeDiaryEntry = (id: number, completed: boolean) =>
   patch<{ success: boolean }>(`/diary/${id}/complete`, { completed })
 export const createDiaryEntry = (body: { owner: string; company_key: number; time: string; text: string }) =>

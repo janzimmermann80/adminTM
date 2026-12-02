@@ -323,12 +323,13 @@ export async function statisticsRoutes(app: FastifyInstance) {
     const sql = getUserSql(userDb, passwordDb)
     try {
       // active = přístup do budoucna (admittance_date >= dnes);
-      // active_trial = aktivní s tarifem Zkušební (15), active_paid = ostatní aktivní
+      // active_trial = Zkušební (15), active_demo = Free (16)
       const rows = await sql`
         SELECT to_char(D.prog_lent_date, 'YYYY-MM') AS month,
                count(*)::int AS count,
                count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE)::int AS active,
-               count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE AND C.tariff = '15')::int AS active_trial
+               count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE AND C.tariff = '15')::int AS active_trial,
+               count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE AND C.tariff = '16')::int AS active_demo
         FROM provider.company_detail AS D
         JOIN provider.company AS C ON C.company_key = D.company_key
         WHERE D.prog_lent_date >= date_trunc('month', CURRENT_DATE) - INTERVAL '89 months'
@@ -337,8 +338,8 @@ export async function statisticsRoutes(app: FastifyInstance) {
         ORDER BY 1
       `
       const result = fillMonths(
-        rows.map((r: any) => ({ month: r.month, count: r.count, active: r.active, active_trial: r.active_trial })),
-        (month) => ({ month, count: 0, active: 0, active_trial: 0 }),
+        rows.map((r: any) => ({ month: r.month, count: r.count, active: r.active, active_trial: r.active_trial, active_demo: r.active_demo })),
+        (month) => ({ month, count: 0, active: 0, active_trial: 0, active_demo: 0 }),
         90,
       )
       return reply.send(result)
@@ -349,12 +350,15 @@ export async function statisticsRoutes(app: FastifyInstance) {
 
   // GET /api/statistics/lent-companies — seznam registrovaných firem (90 měsíců) s příznakem aktivního přístupu
   // ?status=active|inactive (výchozí = všechny), ?month=YYYY-MM (omezí na měsíc registrace),
-  // Včetně prezentace a aktivity od registrace; ?trial=true (tarif Zkušební 15) / ?trial=false (ostatní)
+  // ?trial=true/false zachovává původní filtr; ?tariff_group=trial|demo|other rozlišuje aktivní tarify grafu.
   app.get('/lent-companies', {
     onRequest: [(app as any).authenticate],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { userDb, passwordDb } = (request as any).user
-    const q = request.query as { status?: string; month?: string; trial?: string }
+    const q = request.query as { status?: string; month?: string; trial?: string; tariff_group?: string }
+    if (q.tariff_group !== undefined && !['trial', 'demo', 'other'].includes(q.tariff_group)) {
+      return reply.code(400).send({ error: 'Neplatná skupina tarifu.' })
+    }
     const sql = getUserSql(userDb, passwordDb)
     try {
       const monthFilter = q.month && /^\d{4}-\d{2}$/.test(q.month)
@@ -370,6 +374,13 @@ export async function statisticsRoutes(app: FastifyInstance) {
         : q.trial === 'false'
           ? sql`AND C.tariff IS DISTINCT FROM '15'`
           : sql``
+      const tariffGroupFilter = q.tariff_group === 'trial'
+        ? sql`AND C.tariff = '15'`
+        : q.tariff_group === 'demo'
+          ? sql`AND C.tariff = '16'`
+          : q.tariff_group === 'other'
+            ? sql`AND C.tariff IS DISTINCT FROM '15' AND C.tariff IS DISTINCT FROM '16'`
+            : sql``
       const activityJoins = sql`
           LEFT JOIN LATERAL (
             SELECT count(*) FILTER (WHERE action = 'LI')::int AS login_count,
@@ -416,6 +427,7 @@ export async function statisticsRoutes(app: FastifyInstance) {
           ${monthFilter}
           ${statusFilter}
           ${trialFilter}
+          ${tariffGroupFilter}
         ORDER BY D.prog_lent_date DESC, C.company
       `
       return reply.send(rows)

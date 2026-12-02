@@ -7,6 +7,7 @@ import { authRoutes } from './routes/auth.js'
 import { companiesRoutes } from './routes/companies/index.js'
 import { searchRoutes } from './routes/search.js'
 import { diaryRoutes } from './routes/diary.js'
+import { notesRoutes } from './routes/notes.js'
 import { invoicingRoutes } from './routes/invoicing.js'
 import { statisticsRoutes } from './routes/statistics.js'
 import { truckmanagerRoutes } from './routes/truckmanager.js'
@@ -65,6 +66,7 @@ await app.register(authRoutes, { prefix: '/api/auth' })
 await app.register(companiesRoutes, { prefix: '/api/companies' })
 await app.register(searchRoutes, { prefix: '/api/search' })
 await app.register(diaryRoutes, { prefix: '/api/diary' })
+await app.register(notesRoutes, { prefix: '/api/notes' })
 await app.register(invoicingRoutes, { prefix: '/api/invoicing' })
 await app.register(statisticsRoutes, { prefix: '/api/statistics' })
 await app.register(truckmanagerRoutes, { prefix: '/api/truckmanager' })
