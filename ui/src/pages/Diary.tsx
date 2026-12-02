@@ -88,17 +88,17 @@ export const Diary = () => {
 
   // Toggle splněno/nesplněno
   const handleToggleComplete = async (entry: any) => {
-    const newVal = entry.completed !== '1'
+    const newVal = !entry.completed
     setEntries(prev => prev.map(e =>
-      e.diary_key === entry.diary_key ? { ...e, completed: newVal ? '1' : '0' } : e
+      e.diary_key === entry.diary_key ? { ...e, completed: newVal } : e
     ))
     try {
       await completeDiaryEntry(entry.diary_key, newVal)
-    } catch {
-      // Rollback
+    } catch (e: any) {
       setEntries(prev => prev.map(e =>
         e.diary_key === entry.diary_key ? { ...e, completed: entry.completed } : e
       ))
+      setError(e.message)
     }
   }
 
@@ -246,7 +246,7 @@ export const Diary = () => {
                   {/* Záznamy dne */}
                   <div className="bg-white rounded-xl border border-gray-200 shadow-sm divide-y divide-gray-100">
                     {dayItems.map(entry => {
-                      const done       = entry.completed === '1'
+                      const done       = entry.completed === true
                       const isEditing  = editingId === entry.diary_key
                       const time       = entry.time?.slice(11, 16) ?? ''
                       return (

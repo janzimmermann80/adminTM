@@ -133,7 +133,7 @@ export async function diaryRoutes(app: FastifyInstance) {
 
     try {
       await sql`
-        UPDATE provider.diary SET completed = ${completed ? '1' : '0'} WHERE diary_key = ${id}
+        UPDATE provider.diary SET completed = ${completed} WHERE diary_key = ${id}
       `
       return reply.send({ success: true })
     } finally {
