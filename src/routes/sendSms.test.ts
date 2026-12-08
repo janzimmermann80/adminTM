@@ -59,3 +59,28 @@ test('SMS template routes require authentication', async () => {
     await app.close()
   }
 })
+
+test('SMS context loads company and invoice data from the configured database', {
+  skip: !process.env.SMS_CONTEXT_TEST_COMPANY_KEY,
+}, async () => {
+  const app = Fastify()
+  app.decorate('authenticate', async (request: FastifyRequest) => {
+    request.user = {
+      userDb: process.env.DEV_DB_USER_OVERRIDE,
+      passwordDb: process.env.DEV_DB_PASSWORD_OVERRIDE,
+      initials: 'JZ',
+      employeeSchema: 'provider',
+    } as FastifyRequest['user']
+  })
+  await app.register(sendSmsRoutes, { prefix: '/api/send-sms' })
+  try {
+    const response = await app.inject(`/api/send-sms/context/${process.env.SMS_CONTEXT_TEST_COMPANY_KEY}`)
+    assert.equal(response.statusCode, 200, response.body)
+    const result = response.json()
+    assert.ok(typeof result.context.company === 'string' && result.context.company.length > 0)
+    assert.ok(typeof result.context.claim_invoice === 'string' && result.context.claim_invoice.length > 0)
+    assert.ok(Array.isArray(result.recipients))
+  } finally {
+    await app.close()
+  }
+})

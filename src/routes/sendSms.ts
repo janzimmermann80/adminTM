@@ -109,8 +109,9 @@ export async function sendSmsRoutes(app: FastifyInstance) {
       `
 
       const claims = await sql`
-        SELECT I.series, I.id, I.number, I.maturity
+        SELECT I.series, C.id, I.number, I.maturity
         FROM ${sql(schema + '.invoice')} AS I
+        JOIN ${sql(schema + '.company')} AS C ON C.company_key = I.company_key
         WHERE I.company_key = ${companyKey}
           AND I.cancellation IS NULL
           AND I.settlement IS NULL
