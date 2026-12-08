@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
-import { getSmsContext, sendSms } from '../api'
+import { getSmsContext, getSmsTemplates, saveSmsTemplates, sendSms, type SmsTemplate } from '../api'
 import { Spinner } from './Spinner'
 import { AiCorrespondencePanel } from './AiCorrespondencePanel'
 
@@ -9,11 +9,6 @@ interface Props {
   initialName: string
   onClose: () => void
 }
-
-const TEMPLATES = [
-  { label: 'Upomínka pohledávek', text: 'Od TruckManager.eu: prosim Vas o uhradu faktur za nase sluzby: <+claim_invoice+>', note_type: 'U' },
-  { label: 'Vlastní zpráva', text: '', note_type: 'S' },
-]
 
 function stripDiacritics(s: string) {
   const from = 'áěšČčřžýíéůúďóňťľôŕĺäöüßÁĚŠČŘŽÝÍÉŮÚĎÓŇŤ'
@@ -31,10 +26,19 @@ function applyCtx(text: string, ctx: Record<string, string>) {
 
 export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: Props) => {
   const [tab, setTab] = useState<'templates' | 'ai'>('templates')
+  const [templates, setTemplates] = useState<SmsTemplate[]>([])
+  const [draftTemplates, setDraftTemplates] = useState<SmsTemplate[]>([])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [managing, setManaging] = useState(false)
+  const [loadingTemplates, setLoadingTemplates] = useState(true)
+  const [savingTemplates, setSavingTemplates] = useState(false)
+  const [templateError, setTemplateError] = useState('')
   const [recipients, setRecipients] = useState<{ label: string; gsm: string }[]>([
     { label: `${initialName} - ${initialGsm}`, gsm: initialGsm },
   ])
   const [ctx, setCtx] = useState<Record<string, string>>({})
+  const [contextLoading, setContextLoading] = useState(true)
+  const [contextError, setContextError] = useState('')
   const [to, setTo] = useState(initialGsm)
   const [text, setText] = useState('')
   const [generatingDraft, setGeneratingDraft] = useState(false)
@@ -46,19 +50,75 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
   const textRef = useRef<HTMLTextAreaElement>(null)
 
   useEffect(() => {
+    let active = true
+    setContextLoading(true)
+    setContextError('')
     getSmsContext(companyKey).then(data => {
+      if (!active) return
       if (data.recipients?.length) setRecipients(data.recipients)
       if (data.context) setCtx(data.context)
       if (!data.recipients?.find((r: any) => r.gsm === initialGsm) && data.recipients?.length) {
         setTo(data.recipients[0].gsm)
       }
-    }).catch(() => {})
-  }, [companyKey])
+    }).catch((e: unknown) => {
+      if (active) setContextError(e instanceof Error ? e.message : 'Nepodařilo se načíst údaje pro šablony.')
+    }).finally(() => {
+      if (active) setContextLoading(false)
+    })
+    return () => { active = false }
+  }, [companyKey, initialGsm])
 
-  const handleTemplate = (tpl: typeof TEMPLATES[0]) => {
+  useEffect(() => {
+    let active = true
+    getSmsTemplates().then(data => {
+      if (active) setTemplates(data)
+    }).catch((e: unknown) => {
+      if (active) setTemplateError(e instanceof Error ? e.message : 'Nepodařilo se načíst SMS šablony.')
+    }).finally(() => {
+      if (active) setLoadingTemplates(false)
+    })
+    return () => { active = false }
+  }, [])
+
+  const handleTemplate = (tpl: SmsTemplate) => {
     setText(applyCtx(tpl.text, ctx))
     setNoteType(tpl.note_type)
     setTimeout(() => textRef.current?.focus(), 50)
+  }
+
+  const selectedTemplate = draftTemplates.find(t => t.id === selectedId)
+  const dirty = JSON.stringify(draftTemplates) !== JSON.stringify(templates)
+  const leaveEditor = () => {
+    if (dirty && !window.confirm('Zahodit neuložené změny šablon?')) return
+    setManaging(false)
+    setTemplateError('')
+  }
+  const closeModal = () => {
+    if (savingTemplates) return
+    if (managing && dirty && !window.confirm('Zahodit neuložené změny šablon?')) return
+    onClose()
+  }
+  const editTemplate = (field: 'label' | 'text' | 'note_type', value: string) => {
+    setDraftTemplates(previous => previous.map(t => t.id === selectedId ? { ...t, [field]: value } : t))
+  }
+  const handleSaveTemplates = async () => {
+    if (draftTemplates.some(t => !t.label.trim() || t.note_type.trim().length !== 1)) {
+      setTemplateError('Každá šablona musí mít název a jeden znak typu poznámky.')
+      return
+    }
+    setSavingTemplates(true)
+    setTemplateError('')
+    try {
+      const saved = draftTemplates.map(t => ({ ...t, label: t.label.trim() }))
+      await saveSmsTemplates(saved)
+      setTemplates(saved)
+      setDraftTemplates(saved)
+      setManaging(false)
+    } catch (e: unknown) {
+      setTemplateError(e instanceof Error ? e.message : 'Nepodařilo se uložit SMS šablony.')
+    } finally {
+      setSavingTemplates(false)
+    }
   }
 
   const handleSend = async () => {
@@ -87,8 +147,8 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
   const charCount = stripped.length
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" onClick={onClose}>
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40" onClick={closeModal}>
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         {/* Hlavička */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
           <div className="flex items-center gap-2 text-gray-800 font-semibold">
@@ -98,22 +158,76 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
             Odeslat SMS
           </div>
           <div className="flex gap-1 text-sm">
-            <button onClick={() => setTab('templates')}
+            <button onClick={() => { if (!managing) setTab('templates') }}
               className={`px-3 py-1 rounded-lg transition-colors ${tab === 'templates' ? 'bg-teal-600 text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
               Šablony
             </button>
-            <button onClick={() => setTab('ai')}
+            <button disabled={managing} onClick={() => setTab('ai')}
               className={`px-3 py-1 rounded-lg transition-colors ${tab === 'ai' ? 'bg-violet-600 text-white' : 'text-gray-500 hover:bg-gray-100'}`}>
               AI
             </button>
           </div>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600">
+          <button onClick={closeModal} disabled={savingTemplates} className="text-gray-400 hover:text-gray-600">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
         </div>
 
+        {managing ? (
+          <>
+            <fieldset disabled={savingTemplates} className="px-5 py-4 space-y-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-medium text-gray-700">SMS šablony</h3>
+                <button onClick={() => {
+                  const template: SmsTemplate = { id: `custom-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, label: 'Nový vzor', text: '', note_type: 'S' }
+                  setDraftTemplates(previous => [...previous, template])
+                  setSelectedId(template.id)
+                }} className="text-xs font-medium text-teal-700 hover:underline">+ Přidat nový vzor</button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {draftTemplates.map(t => (
+                  <button key={t.id} onClick={() => setSelectedId(t.id)}
+                    className={`px-2.5 py-1 text-xs border rounded-lg ${selectedId === t.id ? 'bg-teal-50 border-teal-400 text-teal-700' : 'border-gray-300 hover:bg-gray-50'}`}>
+                    {t.label || '(bez názvu)'}
+                  </button>
+                ))}
+              </div>
+              {selectedTemplate ? (
+                <div className="space-y-3">
+                  <label className="block text-xs font-medium text-gray-500">Název
+                    <input className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-500"
+                      maxLength={200} value={selectedTemplate.label} onChange={e => editTemplate('label', e.target.value)} />
+                  </label>
+                  <label className="block text-xs font-medium text-gray-500">Typ poznámky
+                    <input className="mt-1 w-24 border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-500"
+                      maxLength={1} value={selectedTemplate.note_type} onChange={e => editTemplate('note_type', e.target.value)} />
+                  </label>
+                  <label className="block text-xs font-medium text-gray-500">Text šablony
+                    <textarea rows={6} maxLength={10000} className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-500 resize-y font-mono"
+                      value={selectedTemplate.text} onChange={e => editTemplate('text', e.target.value)} />
+                  </label>
+                  <p className="text-xs text-gray-400">Proměnné používejte ve tvaru &lt;+company+&gt; nebo &lt;+claim_invoice+&gt;.</p>
+                  <button onClick={() => {
+                    if (window.confirm(`Opravdu chcete smazat vzor „${selectedTemplate.label}“?`)) {
+                      setDraftTemplates(previous => previous.filter(t => t.id !== selectedTemplate.id))
+                      setSelectedId(null)
+                    }
+                  }} className="px-3 py-2 text-sm text-red-600 border border-red-200 rounded-lg hover:bg-red-50">Smazat tento vzor</button>
+                </div>
+              ) : <p className="text-sm text-gray-400">Vyberte vzor ze seznamu nebo přidejte nový.</p>}
+              {templateError && <p role="alert" className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2">{templateError}</p>}
+            </fieldset>
+            <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-100">
+              <button onClick={leaveEditor} disabled={savingTemplates} className="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50 disabled:opacity-50">Zpět k šablonám</button>
+              <button onClick={handleSaveTemplates} disabled={savingTemplates}
+                className="flex items-center gap-2 px-4 py-2 text-sm bg-teal-600 text-white rounded-lg hover:bg-teal-700 disabled:opacity-50">
+                {savingTemplates && <Spinner size={4} />} Uložit vzory
+              </button>
+            </div>
+          </>
+        ) : (
+        <>
         <div className="px-5 py-4 space-y-4">
           {/* Příjemce */}
           <div>
@@ -134,11 +248,23 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
 
           {tab === 'templates' ? (
             <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Šablona</label>
+            <div className="flex items-center justify-between gap-2 mb-1">
+              <label className="block text-xs font-medium text-gray-500">Šablona</label>
+              <button disabled={loadingTemplates || !!templateError} onClick={() => {
+                setDraftTemplates(templates.map(t => ({ ...t })))
+                setSelectedId(null)
+                setManaging(true)
+              }} className="px-3 py-1.5 text-xs font-medium text-teal-700 border border-teal-200 rounded-lg bg-teal-50 hover:bg-teal-100 disabled:opacity-50">
+                Upravit / přidat šablony
+              </button>
+            </div>
+            {loadingTemplates && <p className="text-xs text-gray-400">Načítání šablon…</p>}
+            {templateError && <p role="alert" className="text-xs text-red-600">{templateError}</p>}
+            {contextError && <p role="alert" className="text-xs text-red-600">Nepodařilo se načíst údaje pro šablony: {contextError}</p>}
             <div className="flex flex-wrap gap-1.5">
-              {TEMPLATES.map(tpl => (
-                <button key={tpl.label} onClick={() => handleTemplate(tpl)}
-                  className="px-2.5 py-1 text-xs border border-gray-300 rounded-lg hover:bg-teal-50 hover:border-teal-400 hover:text-teal-700 transition-colors">
+              {templates.map(tpl => (
+                <button key={tpl.id} disabled={contextLoading || !!contextError} onClick={() => handleTemplate(tpl)}
+                  className="px-2.5 py-1 text-xs border border-gray-300 rounded-lg hover:bg-teal-50 hover:border-teal-400 hover:text-teal-700 transition-colors disabled:opacity-50">
                   {tpl.label}
                 </button>
               ))}
@@ -188,7 +314,7 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
 
         {/* Akce */}
         <div className="flex justify-end gap-2 px-5 py-4 border-t border-gray-100">
-          <button onClick={onClose}
+          <button onClick={closeModal}
             className="px-4 py-2 text-sm border border-gray-300 rounded-lg hover:bg-gray-50">
             Zrušit
           </button>
@@ -202,6 +328,8 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
             Odeslat
           </button>
         </div>
+        </>
+        )}
       </div>
     </div>
   )

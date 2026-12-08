@@ -1,7 +1,75 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { getUserSql } from '../db/userSql.js'
+import { randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
+import { dirname, resolve } from 'node:path'
+import { z } from 'zod'
+
+const smsTemplateSchema = z.object({
+  id: z.string().min(1).max(200),
+  label: z.string().trim().min(1).max(200),
+  text: z.string().max(10000),
+  note_type: z.string().trim().length(1),
+}).strict()
+
+const smsTemplatesSchema = z.array(smsTemplateSchema).max(500).refine(
+  templates => new Set(templates.map(template => template.id)).size === templates.length,
+  'ID šablon musí být jedinečná.',
+)
+
+const DEFAULT_TEMPLATES = [
+  { id: 'reminder', label: 'Upomínka pohledávek', text: 'Od TruckManager.eu: prosim Vas o uhradu faktur za nase sluzby: <+claim_invoice+>', note_type: 'U' },
+  { id: 'custom', label: 'Vlastní zpráva', text: '', note_type: 'S' },
+]
+
+// SMS_TEMPLATES_PATH overrides the persistent /data path used in production.
+function smsTemplatesPath() {
+  const configuredPath = process.env.SMS_TEMPLATES_PATH
+  if (configuredPath) return resolve(configuredPath)
+  return process.env.NODE_ENV === 'production'
+    ? '/data/sms_templates.json'
+    : resolve(process.cwd(), 'data', 'sms_templates.json')
+}
 
 export async function sendSmsRoutes(app: FastifyInstance) {
+
+  app.get('/templates', {
+    onRequest: [(app as any).authenticate],
+  }, async (_request: FastifyRequest, reply: FastifyReply) => {
+    let data: string
+    try {
+      data = await readFile(smsTemplatesPath(), 'utf-8')
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+        return reply.send(DEFAULT_TEMPLATES)
+      }
+      throw error
+    }
+    return reply.send(smsTemplatesSchema.parse(JSON.parse(data)))
+  })
+
+  app.put('/templates', {
+    onRequest: [(app as any).authenticate],
+  }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const result = smsTemplatesSchema.safeParse(request.body)
+    if (!result.success) {
+      return reply.code(400).send({ error: 'Neplatný seznam SMS šablon. Vyplňte název a jeden znak typu poznámky; ID šablon musí být jedinečná.' })
+    }
+    const serialized = JSON.stringify(result.data, null, 2)
+    if (Buffer.byteLength(serialized, 'utf-8') > 2_000_000) {
+      return reply.code(413).send({ error: 'Soubor SMS šablon je příliš velký.' })
+    }
+    const path = smsTemplatesPath()
+    await mkdir(dirname(path), { recursive: true })
+    const temporary = `${path}.${randomUUID()}.tmp`
+    try {
+      await writeFile(temporary, serialized, { encoding: 'utf-8', flag: 'wx' })
+      await rename(temporary, path)
+    } finally {
+      await unlink(temporary).catch(error => { if (error.code !== 'ENOENT') throw error })
+    }
+    return reply.send({ success: true })
+  })
 
   // GET /api/send-sms/context/:companyKey
   app.get('/context/:companyKey', {
