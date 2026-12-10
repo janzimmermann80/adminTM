@@ -318,7 +318,10 @@ export const getDiary = (companyKey: string) =>
 export type SmsTemplate = { id: string; label: string; text: string; note_type: string }
 export const getSmsTemplates = () => get<SmsTemplate[]>('/send-sms/templates')
 export const saveSmsTemplates = (templates: SmsTemplate[]) => put<{ success: boolean }>('/send-sms/templates', templates)
-export const getSmsContext = (companyKey: string) => get<any>(`/send-sms/context/${companyKey}`)
+export const getSmsContext = (companyKey: string) => get<{
+  context: Record<string, string>
+  recipients: { label: string; gsm: string; importance: number }[]
+}>(`/send-sms/context/${companyKey}`)
 export const sendSms = (body: {
   company_key: number; to: string; text: string
   send_immediately: boolean; note_type: string; note_text: string

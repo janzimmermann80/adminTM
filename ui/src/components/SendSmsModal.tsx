@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { getSmsContext, getSmsTemplates, saveSmsTemplates, sendSms, type SmsTemplate } from '../api'
 import { Spinner } from './Spinner'
 import { AiCorrespondencePanel } from './AiCorrespondencePanel'
+import { applyCtx, withRecipientContext } from './templateContext'
 
 interface Props {
   companyKey: string
@@ -18,12 +19,6 @@ function stripDiacritics(s: string) {
   return r
 }
 
-function applyCtx(text: string, ctx: Record<string, string>) {
-  let r = text
-  for (const [k, v] of Object.entries(ctx)) r = r.split(`<+${k}+>`).join(v)
-  return r
-}
-
 export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: Props) => {
   const [tab, setTab] = useState<'templates' | 'ai'>('templates')
   const [templates, setTemplates] = useState<SmsTemplate[]>([])
@@ -33,7 +28,7 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
   const [loadingTemplates, setLoadingTemplates] = useState(true)
   const [savingTemplates, setSavingTemplates] = useState(false)
   const [templateError, setTemplateError] = useState('')
-  const [recipients, setRecipients] = useState<{ label: string; gsm: string }[]>([
+  const [recipients, setRecipients] = useState<{ label: string; gsm: string; importance?: number }[]>([
     { label: `${initialName} - ${initialGsm}`, gsm: initialGsm },
   ])
   const [ctx, setCtx] = useState<Record<string, string>>({})
@@ -57,7 +52,7 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
       if (!active) return
       if (data.recipients?.length) setRecipients(data.recipients)
       if (data.context) setCtx(data.context)
-      if (!data.recipients?.find((r: any) => r.gsm === initialGsm) && data.recipients?.length) {
+      if (!data.recipients?.find(r => r.gsm === initialGsm) && data.recipients?.length) {
         setTo(data.recipients[0].gsm)
       }
     }).catch((e: unknown) => {
@@ -81,7 +76,8 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
   }, [])
 
   const handleTemplate = (tpl: SmsTemplate) => {
-    setText(applyCtx(tpl.text, ctx))
+    const recipient = recipients.find(r => r.gsm === to)
+    setText(applyCtx(tpl.text, withRecipientContext(ctx, recipient?.importance)))
     setNoteType(tpl.note_type)
     setTimeout(() => textRef.current?.focus(), 50)
   }
@@ -207,7 +203,7 @@ export const SendSmsModal = ({ companyKey, initialGsm, initialName, onClose }: P
                     <textarea rows={6} maxLength={10000} className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-teal-500 resize-y font-mono"
                       value={selectedTemplate.text} onChange={e => editTemplate('text', e.target.value)} />
                   </label>
-                  <p className="text-xs text-gray-400">Proměnné používejte ve tvaru &lt;+company+&gt; nebo &lt;+claim_invoice+&gt;.</p>
+                  <p className="text-xs text-gray-400">Proměnné: &lt;+acc_sex+&gt; a &lt;+acc_name+&gt; pro oslovení vybraného příjemce, &lt;+company+&gt; nebo &lt;+claim_invoice+&gt;.</p>
                   <button onClick={() => {
                     if (window.confirm(`Opravdu chcete smazat vzor „${selectedTemplate.label}“?`)) {
                       setDraftTemplates(previous => previous.filter(t => t.id !== selectedTemplate.id))

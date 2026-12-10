@@ -7,6 +7,7 @@ import {
 } from '../api'
 import { Spinner } from './Spinner'
 import { AiCorrespondencePanel } from './AiCorrespondencePanel'
+import { applyCtx, withRecipientContext } from './templateContext'
 
 interface Props {
   companyKey: string
@@ -114,19 +115,13 @@ const DEFAULT_TEMPLATES: EmailTemplate[] = [
 
 const GROUPS = ['Noví uživatelé', 'Zavedení uživatelé', 'Kombajn', 'AKCE', 'Vlastní']
 
-function applyCtx(text: string, ctx: Record<string, string>) {
-  let r = text
-  for (const [k, v] of Object.entries(ctx)) r = r.split(`<+${k}+>`).join(v)
-  return r
-}
-
 export const SendEmailModal = ({ companyKey, initialEmail, initialCtx, initialNoteType, onClose }: Props) => {
   const [tab, setTab] = useState<'templates' | 'ai'>('templates')
   const [manageTemplates, setManageTemplates] = useState(false)
   const [templates, setTemplates] = useState<EmailTemplate[]>(DEFAULT_TEMPLATES)
 
   // Send tab state
-  const [recipients, setRecipients] = useState<{ label: string; email: string }[]>(
+  const [recipients, setRecipients] = useState<{ label: string; email: string; importance?: number }[]>(
     initialEmail ? [{ label: initialEmail, email: initialEmail }] : []
   )
   const [senders, setSenders] = useState<Record<string, { name: string; email: string }>>({})
@@ -177,11 +172,9 @@ export const SendEmailModal = ({ companyKey, initialEmail, initialCtx, initialNo
   const handleTemplate = (tpl: EmailTemplate) => {
     // Odvození oslovení/jména příjemce (acc_name / acc_sex) podle vybraného příjemce.
     // Backend posílá name{importance}/sex{importance}, šablony používají acc_name/acc_sex.
-    const rec = recipients.find(r => r.email === to) as any
-    const imp = rec?.importance
-    const fullCtx = { ...ctx, ...initialCtx }
-    fullCtx.acc_name = (imp != null && imp !== 0 ? ctx[`name${imp}`] : '') ?? ''
-    fullCtx.acc_sex = (imp != null && imp !== 0 ? ctx[`sex${imp}`] : '') ?? ''
+    const rec = recipients.find(r => r.email === to)
+    const { acc_name, acc_sex } = withRecipientContext(ctx, rec?.importance)
+    const fullCtx = { ...ctx, ...initialCtx, acc_name, acc_sex }
     setSubject(applyCtx(tpl.subject, fullCtx))
     setMessage(applyCtx(tpl.text, fullCtx))
     setNoteType(tpl.note_type)
