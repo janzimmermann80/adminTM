@@ -124,9 +124,9 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
               {/* registrace — neaktivní s poznámkou F */}
               {freeOfferH > 0 && (
                 <rect x={x} y={y + triH + demoH + paidH} width={barW} height={freeOfferH}
-                  fill="#a855f7"
+                  fill="#ffff00"
                   style={onSelect ? { cursor: 'pointer' } : undefined}
-                  stroke={sel(d.month, 'free_offer') ? '#9333ea' : 'none'}
+                  stroke={sel(d.month, 'free_offer') ? '#a16207' : 'none'}
                   strokeWidth={sel(d.month, 'free_offer') ? 2 : 0}
                   onClick={onSelect ? () => onSelect(d.month, 'free_offer') : undefined}>
                   <title>Nabídka Free (F): {d.inactive_free_offer}</title>
@@ -709,9 +709,9 @@ export const Overview = () => {
                 Zkušební ({lent.reduce((s, m) => s + (m.active_trial ?? 0), 0).toLocaleString('cs-CZ')})
               </button>
               <button onClick={() => handleLentToggle('free_offer')}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors ${lentStatus === 'free_offer' ? 'bg-purple-100 text-purple-700 font-medium' : 'hover:bg-gray-100'}`}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors ${lentStatus === 'free_offer' ? 'bg-yellow-100 text-yellow-800 font-medium' : 'hover:bg-gray-100'}`}
                 title="Firmy s neplatným přístupem a poznámkou F, bez ohledu na tarif">
-                <span className="inline-block w-3 h-3 rounded-sm bg-[#a855f7]" />
+                <span className="inline-block w-3 h-3 rounded-sm bg-[#ffff00]" />
                 Nabídka Free ({lent.some(m => typeof m.inactive_free_offer !== 'number') ? '—' : lent.reduce((s, m) => s + m.inactive_free_offer, 0).toLocaleString('cs-CZ')})
               </button>
               <button
