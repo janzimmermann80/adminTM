@@ -1,4 +1,4 @@
-export const NOTE_TYPES = ['0','M','S','K','P','N','V','?','X','H','!','Z','W','G','U','C','D','J','I','$','O','R','#','A','B','Q']
+export const NOTE_TYPES = ['0','M','S','K','P','N','F','V','?','X','H','!','Z','W','G','U','C','D','J','I','$','O','R','#','A','B','Q']
 export const NOTE_TYPE_LABELS: Record<string, string> = {
   '0': '- žádný',
   'M': 'M materiály zaslány',
@@ -6,6 +6,7 @@ export const NOTE_TYPE_LABELS: Record<string, string> = {
   'K': 'K konec spolupráce',
   'P': 'P pohledávky jsou vymáhány',
   'N': 'N nabídka spolupráce',
+  'F': 'F Free nabídka',
   'V': 'V verze programu - stará',
   '?': '? rozhodují se/budou pokračovat?',
   'X': 'X nemají zájem',

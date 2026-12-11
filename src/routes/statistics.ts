@@ -323,12 +323,20 @@ export async function statisticsRoutes(app: FastifyInstance) {
     const sql = getUserSql(userDb, passwordDb)
     try {
       // active = přístup do budoucna (admittance_date >= dnes);
-      // active_trial = Zkušební (15), active_demo = Free (16)
+      // active_trial = Zkušební (15), active_demo = Free (16);
+      // inactive_free_offer = firmy s neplatným přístupem a poznámkou F.
       const rows = await sql`
         SELECT to_char(D.prog_lent_date, 'YYYY-MM') AS month,
                count(*)::int AS count,
                count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE)::int AS active,
                count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE AND C.tariff = '15')::int AS active_trial,
+               count(*) FILTER (
+                 WHERE (D.admittance_date IS NULL OR D.admittance_date < CURRENT_DATE)
+                   AND EXISTS (
+                     SELECT 1 FROM provider.note AS N
+                     WHERE N.company_key = C.company_key AND N.type = 'F'
+                   )
+               )::int AS inactive_free_offer,
                count(*) FILTER (WHERE D.admittance_date >= CURRENT_DATE AND C.tariff = '16')::int AS active_demo
         FROM provider.company_detail AS D
         JOIN provider.company AS C ON C.company_key = D.company_key
@@ -338,8 +346,15 @@ export async function statisticsRoutes(app: FastifyInstance) {
         ORDER BY 1
       `
       const result = fillMonths(
-        rows.map((r: any) => ({ month: r.month, count: r.count, active: r.active, active_trial: r.active_trial, active_demo: r.active_demo })),
-        (month) => ({ month, count: 0, active: 0, active_trial: 0, active_demo: 0 }),
+        rows.map((r: any) => ({
+          month: r.month,
+          count: r.count,
+          active: r.active,
+          active_trial: r.active_trial,
+          inactive_free_offer: r.inactive_free_offer,
+          active_demo: r.active_demo,
+        })),
+        (month) => ({ month, count: 0, active: 0, active_trial: 0, inactive_free_offer: 0, active_demo: 0 }),
         90,
       )
       return reply.send(result)
@@ -351,13 +366,17 @@ export async function statisticsRoutes(app: FastifyInstance) {
   // GET /api/statistics/lent-companies — seznam registrovaných firem (90 měsíců) s příznakem aktivního přístupu
   // ?status=active|inactive (výchozí = všechny), ?month=YYYY-MM (omezí na měsíc registrace),
   // ?trial=true/false zachovává původní filtr; ?tariff_group=trial|demo|other rozlišuje aktivní tarify grafu.
+  // ?free_offer=with|without filtruje přítomnost poznámky typu F.
   app.get('/lent-companies', {
     onRequest: [(app as any).authenticate],
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { userDb, passwordDb } = (request as any).user
-    const q = request.query as { status?: string; month?: string; trial?: string; tariff_group?: string }
+    const q = request.query as { status?: string; month?: string; trial?: string; tariff_group?: string; free_offer?: string }
     if (q.tariff_group !== undefined && !['trial', 'demo', 'other'].includes(q.tariff_group)) {
       return reply.code(400).send({ error: 'Neplatná skupina tarifu.' })
+    }
+    if (q.free_offer !== undefined && !['with', 'without'].includes(q.free_offer)) {
+      return reply.code(400).send({ error: 'Neplatný filtr nabídky Free.' })
     }
     const sql = getUserSql(userDb, passwordDb)
     try {
@@ -381,6 +400,11 @@ export async function statisticsRoutes(app: FastifyInstance) {
           : q.tariff_group === 'other'
             ? sql`AND C.tariff IS DISTINCT FROM '15' AND C.tariff IS DISTINCT FROM '16'`
             : sql``
+      const freeOfferFilter = q.free_offer === 'with'
+        ? sql`AND EXISTS (SELECT 1 FROM provider.note N WHERE N.company_key = C.company_key AND N.type = 'F')`
+        : q.free_offer === 'without'
+          ? sql`AND NOT EXISTS (SELECT 1 FROM provider.note N WHERE N.company_key = C.company_key AND N.type = 'F')`
+          : sql``
       const activityJoins = sql`
           LEFT JOIN LATERAL (
             SELECT count(*) FILTER (WHERE action = 'LI')::int AS login_count,
@@ -428,6 +452,7 @@ export async function statisticsRoutes(app: FastifyInstance) {
           ${statusFilter}
           ${trialFilter}
           ${tariffGroupFilter}
+          ${freeOfferFilter}
         ORDER BY D.prog_lent_date DESC, C.company
       `
       return reply.send(rows)

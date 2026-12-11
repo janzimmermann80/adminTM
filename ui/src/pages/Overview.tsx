@@ -57,15 +57,15 @@ const Tile = ({
 // ── Lent monthly chart (90 months) + Prezentace vedle ────────────────────────
 
 const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelected }: {
-  data: { month: string; count: number; active: number; active_trial: number; active_demo: number }[]
+  data: { month: string; count: number; active: number; active_trial: number; inactive_free_offer: number; active_demo: number }[]
   showData: { month: string; count: number; active: number }[]
-  onSelect?: (month: string, status: 'trial' | 'demo' | 'paid' | 'inactive') => void
-  selected?: { month: string; status: 'trial' | 'demo' | 'paid' | 'inactive' | 'active' } | null
+  onSelect?: (month: string, status: 'trial' | 'free_offer' | 'demo' | 'paid' | 'inactive') => void
+  selected?: { month: string; status: 'trial' | 'free_offer' | 'demo' | 'paid' | 'inactive' | 'active' } | null
   onShowSelect?: (month: string, status?: 'active' | 'inactive') => void
   showSelected?: { month: string; status?: 'active' | 'inactive' } | null
 }) => {
   if (data.length === 0) return <div className="h-24 flex items-center justify-center text-sm text-gray-400">Načítání…</div>
-  if (data.some(d => typeof d.active_demo !== 'number')) {
+  if (data.some(d => typeof d.active_demo !== 'number' || typeof d.inactive_free_offer !== 'number')) {
     return <div role="alert" className="py-6 text-sm text-red-600">Graf vyžaduje aktualizovanou verzi backendu.</div>
   }
 
@@ -94,8 +94,8 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
           const sCount = sh?.count ?? 0
           const sActive = sh?.active ?? 0
           const barH  = d.count > 0 ? Math.max((d.count / max) * chartH, 3) : 0
-          const { paid: paidH, trial: triH, demo: demoH } =
-            registrationSegmentHeights(d.count, d.active, d.active_trial, d.active_demo, barH)
+          const { paid: paidH, trial: triH, demo: demoH, inactiveFreeOffer: freeOfferH } =
+            registrationSegmentHeights(d.count, d.active, d.active_trial, d.active_demo, barH, d.inactive_free_offer)
           const sBarH = sCount > 0 ? Math.max((sCount / max) * chartH, 3) : 0
           const sActH = sCount > 0 ? (sActive / sCount) * sBarH : 0
           const sInactH = sBarH - sActH
@@ -121,9 +121,20 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
                 stroke={sel(d.month, 'inactive') ? '#0a6b6b' : 'none'}
                 strokeWidth={sel(d.month, 'inactive') ? 2 : 0}
                 onClick={onSelect ? () => onSelect(d.month, 'inactive') : undefined} />
+              {/* registrace — neaktivní s poznámkou F */}
+              {freeOfferH > 0 && (
+                <rect x={x} y={y + triH + demoH + paidH} width={barW} height={freeOfferH}
+                  fill="#a855f7"
+                  style={onSelect ? { cursor: 'pointer' } : undefined}
+                  stroke={sel(d.month, 'free_offer') ? '#9333ea' : 'none'}
+                  strokeWidth={sel(d.month, 'free_offer') ? 2 : 0}
+                  onClick={onSelect ? () => onSelect(d.month, 'free_offer') : undefined}>
+                  <title>Nabídka Free (F): {d.inactive_free_offer}</title>
+                </rect>
+              )}
               {/* registrace — aktivní (paid) */}
               {paidH > 0 && (
-                <rect x={x} y={y} width={barW} height={paidH}
+                <rect x={x} y={y + triH} width={barW} height={paidH}
                   fill="#5eead4"
                   style={onSelect ? { cursor: 'pointer' } : undefined}
                   stroke={sel(d.month, 'paid') ? '#0d9488' : 'none'}
@@ -132,7 +143,7 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
               )}
               {/* registrace — Free */}
               {demoH > 0 && (
-                <rect x={x} y={y + paidH} width={barW} height={demoH}
+                <rect x={x} y={y + triH + paidH} width={barW} height={demoH}
                   fill="#ef4444"
                   style={onSelect ? { cursor: 'pointer' } : undefined}
                   stroke={sel(d.month, 'demo') ? '#dc2626' : 'none'}
@@ -143,7 +154,7 @@ const LentChart = ({ data, showData, onSelect, selected, onShowSelect, showSelec
               )}
               {/* registrace — zkušební (trial) */}
               {triH > 0 && (
-                <rect x={x} y={y + paidH + demoH} width={barW} height={triH}
+                <rect x={x} y={y} width={barW} height={triH}
                   fill="#f59e0b"
                   style={onSelect ? { cursor: 'pointer' } : undefined}
                   stroke={sel(d.month, 'trial') ? '#d97706' : 'none'}
@@ -297,7 +308,7 @@ export const Overview = () => {
   const [activeRegion, setActiveRegion]         = useState<string | null>(null)
   const [regionLists, setRegionLists]           = useState<Record<string, any[]>>({})
   const [regionLoading, setRegionLoading]       = useState(false)
-  const [lentStatus, setLentStatus]             = useState<'active' | 'trial' | 'demo' | 'paid' | 'inactive' | null>(null)
+  const [lentStatus, setLentStatus]             = useState<'active' | 'trial' | 'free_offer' | 'demo' | 'paid' | 'inactive' | null>(null)
   const [lentMonth, setLentMonth]               = useState<string | null>(null)
   const [lentList, setLentList]                 = useState<LentCompany[] | null>(null)
   const [lentLoading, setLentLoading]           = useState(false)
@@ -373,9 +384,10 @@ export const Overview = () => {
     try {
       await deleteCompanyReports(String(company.company_key))
       const rows = await getStatsLentCompanies({
-        status: lentStatus === 'inactive' ? 'inactive' : 'active',
+        status: lentStatus === 'free_offer' || lentStatus === 'inactive' ? 'inactive' : 'active',
         month: lentMonth ?? undefined,
         tariff_group: lentStatus === 'trial' ? 'trial' : lentStatus === 'demo' ? 'demo' : lentStatus === 'paid' ? 'other' : undefined,
+        free_offer: lentStatus === 'free_offer' ? 'with' : lentStatus === 'inactive' ? 'without' : undefined,
       })
       if (request === lentRequest.current) setLentList(rows)
     } catch (e: unknown) {
@@ -385,7 +397,7 @@ export const Overview = () => {
     }
   }
 
-  const handleLentToggle = (status: 'active' | 'trial' | 'demo' | 'paid' | 'inactive', month?: string) => {
+  const handleLentToggle = (status: 'active' | 'trial' | 'free_offer' | 'demo' | 'paid' | 'inactive', month?: string) => {
     const m = month ?? null
     // klik na stejnou kombinaci = zavřít
     const request = ++lentRequest.current
@@ -395,12 +407,13 @@ export const Overview = () => {
     setLentLoading(true)
     setLentError('')
     setLentList(null)
-    const params: { status?: 'active' | 'inactive'; month?: string; tariff_group?: 'trial' | 'demo' | 'other' } = { month: m ?? undefined }
+    const params: Parameters<typeof getStatsLentCompanies>[0] = { month: m ?? undefined }
     if (status === 'trial')      { params.status = 'active'; params.tariff_group = 'trial' }
+    else if (status === 'free_offer') { params.status = 'inactive'; params.free_offer = 'with' }
     else if (status === 'demo')  { params.status = 'active'; params.tariff_group = 'demo' }
     else if (status === 'paid')  { params.status = 'active'; params.tariff_group = 'other' }
     else if (status === 'active')   params.status = 'active'
-    else                            params.status = 'inactive'
+    else                         { params.status = 'inactive'; params.free_offer = 'without' }
     getStatsLentCompanies(params)
       .then(rows => { if (request === lentRequest.current) setLentList(rows) })
       .catch((e: unknown) => {
@@ -412,7 +425,7 @@ export const Overview = () => {
   }
 
   // klik na sloupec grafu — přepne status a nastaví měsíc
-  const handleLentBarSelect = (month: string, status: 'trial' | 'demo' | 'paid' | 'inactive') =>
+  const handleLentBarSelect = (month: string, status: 'trial' | 'free_offer' | 'demo' | 'paid' | 'inactive') =>
     handleLentToggle(status, month)
 
   // Prezentace — klik na sloupec / legendu
@@ -695,6 +708,12 @@ export const Overview = () => {
                 <span className="inline-block w-3 h-3 rounded-sm bg-[#f59e0b]" />
                 Zkušební ({lent.reduce((s, m) => s + (m.active_trial ?? 0), 0).toLocaleString('cs-CZ')})
               </button>
+              <button onClick={() => handleLentToggle('free_offer')}
+                className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors ${lentStatus === 'free_offer' ? 'bg-purple-100 text-purple-700 font-medium' : 'hover:bg-gray-100'}`}
+                title="Firmy s neplatným přístupem a poznámkou F, bez ohledu na tarif">
+                <span className="inline-block w-3 h-3 rounded-sm bg-[#a855f7]" />
+                Nabídka Free ({lent.some(m => typeof m.inactive_free_offer !== 'number') ? '—' : lent.reduce((s, m) => s + m.inactive_free_offer, 0).toLocaleString('cs-CZ')})
+              </button>
               <button
                 onClick={() => handleLentToggle('demo')}
                 disabled={lent.length === 0 || lent.some(m => typeof m.active_demo !== 'number')}
@@ -715,11 +734,11 @@ export const Overview = () => {
               </button>
               <button
                 onClick={() => handleLentToggle('inactive')}
-                title="Zobrazit firmy bez přístupu"
+                title="Zobrazit firmy bez přístupu a bez poznámky F"
                 className={`flex items-center gap-1.5 px-2 py-1 rounded transition-colors ${lentStatus === 'inactive' ? 'bg-teal-100 text-[#0a6b6b] font-medium' : 'hover:bg-gray-100'}`}
               >
                 <span className="inline-block w-3 h-3 rounded-sm bg-[#0a6b6b]" />
-                Neaktivní ({lent.reduce((s, m) => s + (m.count - (m.active ?? 0)), 0).toLocaleString('cs-CZ')})
+                Neaktivní ({lent.reduce((s, m) => s + m.count - (m.active ?? 0) - (m.inactive_free_offer ?? 0), 0).toLocaleString('cs-CZ')})
               </button>
               <button
                 onClick={() => handleShowToggle()}
@@ -772,6 +791,7 @@ export const Overview = () => {
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-gray-600">
                 {lentStatus === 'trial' ? 'Zkušební firmy'
+                  : lentStatus === 'free_offer' ? 'Nabídka Free'
                   : lentStatus === 'demo' ? 'Firmy Free'
                   : lentStatus === 'paid' ? 'Aktivní firmy'
                   : lentStatus === 'active' ? 'Aktivní firmy'

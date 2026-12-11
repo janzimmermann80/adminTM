@@ -124,12 +124,13 @@ export interface LentCompany {
 export const deleteCompanyReports = (companyKey: string) =>
   del<{ success: true; deleted_count: number }>(`/queries/reports-schedule/${encodeURIComponent(companyKey)}`)
 
-export const getStatsLentCompanies = (params: { status?: 'active' | 'inactive'; month?: string; trial?: boolean; tariff_group?: 'trial' | 'demo' | 'other' } = {}) => {
+export const getStatsLentCompanies = (params: { status?: 'active' | 'inactive'; month?: string; trial?: boolean; tariff_group?: 'trial' | 'demo' | 'other'; free_offer?: 'with' | 'without' } = {}) => {
   const p = new URLSearchParams()
   if (params.status)            p.set('status', params.status)
   if (params.month)             p.set('month', params.month)
   if (params.trial !== undefined) p.set('trial', String(params.trial))
   if (params.tariff_group)      p.set('tariff_group', params.tariff_group)
+  if (params.free_offer)        p.set('free_offer', params.free_offer)
   return get<LentCompany[]>(`/statistics/lent-companies?${p}`)
 }
 export const getStatsOrderBaseMonthly   = () => get<any[]>('/statistics/order-base-monthly')
